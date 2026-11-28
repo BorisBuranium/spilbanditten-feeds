@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Spilbanditten Feeds
  * Description: Henter partnernes produktfeeds (Partner-ads og Adtraction) én gang i døgnet, gemmer prishistorik og henter produktbilleder fra feedet til mediebiblioteket. Kortkoden [sb_priser] viser en prissammenligning ud fra feedene.
- * Version: 1.8.10
+ * Version: 1.8.11
  * Author: Spilbanditten
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -37,6 +37,9 @@
  * GET /sb/v1/feeds/search?q= (manage_options) søger i de gemte feeds (navn eller EAN).
  * 1.7.3: [sb_priser ean="..." spil="..."]gammel linje[/sb_priser] viser den gamle linje, hvis ingen butik har en gyldig
  * række (til køb-linje-mønstrene). [sb_annonce] uden ean nævner alle butikker, der optræder på siden (også i mønstre).
+ * 1.8.11: nye butikker SpilEntusiasten (Partner-ads, ISO-8859-1), Jollyroom og Saxo (Adtraction, kun brætspil/kortspil via
+ *         kategori-regex eller kendte EAN'er). Billeddomæner for SpilEntusiasten og Jollyroom.
+ *         Adtraction-pris: sale_price/saleprice bruges før price, når feltet har en værdi (Jollyroom angiver vejledende pris i price).
  * 1.8.10: ny butik Juleby (Partner-ads, domæne juleby.dk, filter 'alle' med udelukkelsen).
  * 1.8.9: ny butik Jule-Sweaters (Partner-ads, domæne jule-sweaters.dk, filter 'alle': alle varer undtagen udelukkelsen).
  * 1.8.8: den gamle linje i [sb_priser] skjules, når varen er meldt udsolgt hos linjens butik ("Udsolgt hos vores partnere lige nu (dato)");
@@ -103,7 +106,12 @@ function sb_feeds_butikker() {
 		'bog-og-ide'    => array( 'navn' => 'Bog & idé (feedet "andet")', 'vis' => 'Bog & idé', 'net' => 'partner-ads', 'filter' => 'prefix', 'kategori_prefix' => 'Spil', 'encoding' => 'ISO-8859-1', 'domaene' => 'bog-ide.dk' ),
 		'juleby'        => array( 'navn' => 'Juleby', 'net' => 'partner-ads', 'filter' => 'alle', 'domaene' => 'juleby.dk' ),
 		'jule-sweaters' => array( 'navn' => 'Jule-Sweaters', 'net' => 'partner-ads', 'filter' => 'alle', 'domaene' => 'jule-sweaters.dk' ),
+		// 1.8.11: SpilEntusiasten er en ren spilbutik, så hele feedet gemmes (som Spilskabet). Feedet er ISO-8859-1.
+		'spilentusiasten' => array( 'navn' => 'SpilEntusiasten', 'net' => 'partner-ads', 'encoding' => 'ISO-8859-1', 'domaene' => 'spilentusiasten.dk' ),
 		'proshop'       => array( 'navn' => 'Proshop (Adtraction)', 'vis' => 'Proshop', 'net' => 'adtraction', 'filter' => 'regex', 'timeout' => 900, 'domaene' => 'proshop.dk' ),
+		// 1.8.11: Jollyroom (børn) og Saxo (bøger og medier) har store feeds; kun brætspil/kortspil eller kendte EAN'er gemmes.
+		'jollyroom'     => array( 'navn' => 'Jollyroom (Adtraction)', 'vis' => 'Jollyroom', 'net' => 'adtraction', 'filter' => 'regex', 'timeout' => 900, 'domaene' => 'jollyroom.dk' ),
+		'saxo'          => array( 'navn' => 'Saxo (Adtraction)', 'vis' => 'Saxo', 'net' => 'adtraction', 'filter' => 'regex', 'timeout' => 900, 'domaene' => 'saxo.com' ),
 		// Coolstuff (1.8.0): feedet har ingen fragt, så fragten vises som ukendt (tom), og rækken sorteres på pris.
 		'coolstuff'     => array( 'navn' => 'Coolstuff (Adtraction)', 'vis' => 'Coolstuff', 'net' => 'adtraction', 'filter' => 'tekst', 'kategori_tekst' => array( 'Leg & Spil', 'Pakkeleg', 'Interesser > Fest', 'Juleshop > Juleslik', 'Juleshop > Gaveæsker', 'Højtider > Jul', 'Gaver > Gaver efter tema > Billige Gaver', 'Julegaver > Julegaver efter tema > Billig Julegave', 'Gaver > Gaver efter tema > Gave under 100 kr', 'Gaver > Gaver efter tema > Sjove Gaver', 'Spiseligt', 'Højtider > Jul > Mandelgave' ), 'kategori_udelad' => array( 'kalender' ), 'timeout' => 900, 'domaene' => 'coolstuff.dk' ),
 	);
@@ -127,7 +135,7 @@ function sb_feeds_feltmapping( $net ) {
 		),
 		'adtraction'  => array(
 			'produktnavn' => array( 'name', 'productname', 'product_name', 'title' ),
-			'pris'        => array( 'price', 'saleprice', 'sale_price', 'currentprice' ),
+			'pris'        => array( 'sale_price', 'saleprice', 'currentprice', 'price' ), // 1.8.11: tilbudspris før vejledende pris (Google-feeds)
 			'lager'       => array( 'instock', 'in_stock', 'stock', 'availability', 'stockstatus' ),
 			'url'         => array( 'trackingurl', 'tracking_url', 'deeplink', 'producturl', 'product_url', 'link' ),
 			'ean'         => array( 'ean', 'gtin', 'ean13', 'gtin13' ),
@@ -146,7 +154,7 @@ function sb_feeds_kategori_regex() {
 
 /** Billed-domæner, serveren må hente fra. Underdomæner er tilladt (fx www.kelz0r.dk). */
 function sb_feeds_tilladte_domaener() {
-	return array( 'kelz0r.dk', 'spilskabet.dk', 'lad-os-spille.dk', 'nordiskspil.dk', 'cdn.shopify.com', 'bog-ide.dk', 'proshop.dk', 'coolstuff.dk', 'cdn.coolstuff.com' );
+	return array( 'kelz0r.dk', 'spilskabet.dk', 'lad-os-spille.dk', 'nordiskspil.dk', 'cdn.shopify.com', 'bog-ide.dk', 'proshop.dk', 'coolstuff.dk', 'cdn.coolstuff.com', 'spilentusiasten.dk', 'jollyroom.dk' );
 }
 
 /**
