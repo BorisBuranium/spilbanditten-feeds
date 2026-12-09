@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Spilbanditten Feeds
  * Description: Henter partnernes produktfeeds (Partner-ads og Adtraction) én gang i døgnet, gemmer prishistorik og henter produktbilleder fra feedet til mediebiblioteket. Kortkoden [sb_priser] viser en prissammenligning ud fra feedene.
- * Version: 1.8.11
+ * Version: 1.8.12
  * Author: Spilbanditten
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -37,6 +37,8 @@
  * GET /sb/v1/feeds/search?q= (manage_options) søger i de gemte feeds (navn eller EAN).
  * 1.7.3: [sb_priser ean="..." spil="..."]gammel linje[/sb_priser] viser den gamle linje, hvis ingen butik har en gyldig
  * række (til køb-linje-mønstrene). [sb_annonce] uden ean nævner alle butikker, der optræder på siden (også i mønstre).
+ * 1.8.12: den første pristabel ([sb_priser]) på en side får id="priser". Et link til #priser (fx fra spilvælgeren)
+ *         åbner tabellen via "fold ved hop"; uden ankeret er den stadig sammenfoldet.
  * 1.8.11: nye butikker SpilEntusiasten (Partner-ads, ISO-8859-1), Jollyroom og Saxo (Adtraction, kun brætspil/kortspil via
  *         kategori-regex eller kendte EAN'er). Billeddomæner for SpilEntusiasten og Jollyroom.
  *         Adtraction-pris: sale_price/saleprice bruges før price, når feltet har en værdi (Jollyroom angiver vejledende pris i price).
@@ -1524,7 +1526,8 @@ function sb_priser_html( $eans, $spil = '', $placering = '' ) {
 		. '.sb-priser a{color:#d4621a;font-weight:600;text-decoration:none;white-space:nowrap}'
 		. '.sb-priser .al{display:block;font-size:11px;color:#999}'
 		. '.sb-priser .note{font-size:12px;color:#999;margin:.5em 0 0;max-width:560px}';
-	$h  = '<details class="sb-priser"><style>' . $css . '</style><summary>Sammenlign priser hos ' . count( $rk ) . ' ' . ( 1 === count( $rk ) ? 'butik' : 'butikker' ) . '</summary>'
+	static $sb_priser_nr = 0; // 1.8.12: første tabel på siden får et fast anker
+	$h  = '<details class="sb-priser"' . ( 0 === $sb_priser_nr++ ? ' id="priser"' : '' ) . '><style>' . $css . '</style><summary>Sammenlign priser hos ' . count( $rk ) . ' ' . ( 1 === count( $rk ) ? 'butik' : 'butikker' ) . '</summary>'
 		. '<table><thead><tr><th>Butik</th><th>Pris</th><th>Fragt</th></tr></thead><tbody>';
 	foreach ( $rk as $r ) {
 		$fragt = null === $r['fragt'] ? 'Se butik' : ( $r['fragt'] > 0 ? sb_priser_kr( $r['fragt'] ) : 'Fri fragt' ); // ukendt fragt (Coolstuff)
