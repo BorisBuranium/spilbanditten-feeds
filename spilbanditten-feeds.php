@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Spilbanditten Feeds
  * Description: Henter partnernes produktfeeds (Partner-ads og Adtraction) én gang i døgnet, gemmer prishistorik og henter produktbilleder fra feedet til mediebiblioteket. Kortkoden [sb_priser] viser en prissammenligning ud fra feedene.
- * Version: 1.8.12
+ * Version: 1.8.13
  * Author: Spilbanditten
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -37,6 +37,11 @@
  * GET /sb/v1/feeds/search?q= (manage_options) søger i de gemte feeds (navn eller EAN).
  * 1.7.3: [sb_priser ean="..." spil="..."]gammel linje[/sb_priser] viser den gamle linje, hvis ingen butik har en gyldig
  * række (til køb-linje-mønstrene). [sb_annonce] uden ean nævner alle butikker, der optræder på siden (også i mønstre).
+ * 1.8.13: [sb_kampagne id="..." url="..."] viser en kampagneboks, der forsvinder af sig selv ved sluttid (tekst, butik, kode,
+ *         tilladt vært og sluttid i sb_kampagner(); linket står i kortkoden, fordi repoet er offentligt). [sb_annonce] nævner
+ *         butikken, kun mens boksen vises. Engangs-cron ved sluttid purger LiteSpeed og W3 Total Cache, hvis de findes.
+ *         Jollyroom er fjernet fra feeds og pristabeller (programmets vilkår: feedet må ikke bruges af contentsider), og en
+ *         gemt jollyroom.json slettes.
  * 1.8.12: den første pristabel ([sb_priser]) på en side får id="priser". Et link til #priser (fx fra spilvælgeren)
  *         åbner tabellen via "fold ved hop"; uden ankeret er den stadig sammenfoldet.
  * 1.8.11: nye butikker SpilEntusiasten (Partner-ads, ISO-8859-1), Jollyroom og Saxo (Adtraction, kun brætspil/kortspil via
@@ -112,7 +117,7 @@ function sb_feeds_butikker() {
 		'spilentusiasten' => array( 'navn' => 'SpilEntusiasten', 'net' => 'partner-ads', 'encoding' => 'ISO-8859-1', 'domaene' => 'spilentusiasten.dk' ),
 		'proshop'       => array( 'navn' => 'Proshop (Adtraction)', 'vis' => 'Proshop', 'net' => 'adtraction', 'filter' => 'regex', 'timeout' => 900, 'domaene' => 'proshop.dk' ),
 		// 1.8.11: Jollyroom (børn) og Saxo (bøger og medier) har store feeds; kun brætspil/kortspil eller kendte EAN'er gemmes.
-		'jollyroom'     => array( 'navn' => 'Jollyroom (Adtraction)', 'vis' => 'Jollyroom', 'net' => 'adtraction', 'filter' => 'regex', 'timeout' => 900, 'domaene' => 'jollyroom.dk' ),
+		// 1.8.13: Jollyroom fjernet. Programmets vilkår tillader ikke, at produktfeedet bruges af contentsider (kun kampagnebokse).
 		'saxo'          => array( 'navn' => 'Saxo (Adtraction)', 'vis' => 'Saxo', 'net' => 'adtraction', 'filter' => 'regex', 'timeout' => 900, 'domaene' => 'saxo.com' ),
 		// Coolstuff (1.8.0): feedet har ingen fragt, så fragten vises som ukendt (tom), og rækken sorteres på pris.
 		'coolstuff'     => array( 'navn' => 'Coolstuff (Adtraction)', 'vis' => 'Coolstuff', 'net' => 'adtraction', 'filter' => 'tekst', 'kategori_tekst' => array( 'Leg & Spil', 'Pakkeleg', 'Interesser > Fest', 'Juleshop > Juleslik', 'Juleshop > Gaveæsker', 'Højtider > Jul', 'Gaver > Gaver efter tema > Billige Gaver', 'Julegaver > Julegaver efter tema > Billig Julegave', 'Gaver > Gaver efter tema > Gave under 100 kr', 'Gaver > Gaver efter tema > Sjove Gaver', 'Spiseligt', 'Højtider > Jul > Mandelgave' ), 'kategori_udelad' => array( 'kalender' ), 'timeout' => 900, 'domaene' => 'coolstuff.dk' ),
@@ -156,7 +161,7 @@ function sb_feeds_kategori_regex() {
 
 /** Billed-domæner, serveren må hente fra. Underdomæner er tilladt (fx www.kelz0r.dk). */
 function sb_feeds_tilladte_domaener() {
-	return array( 'kelz0r.dk', 'spilskabet.dk', 'lad-os-spille.dk', 'nordiskspil.dk', 'cdn.shopify.com', 'bog-ide.dk', 'proshop.dk', 'coolstuff.dk', 'cdn.coolstuff.com', 'spilentusiasten.dk', 'jollyroom.dk' );
+	return array( 'kelz0r.dk', 'spilskabet.dk', 'lad-os-spille.dk', 'nordiskspil.dk', 'cdn.shopify.com', 'bog-ide.dk', 'proshop.dk', 'coolstuff.dk', 'cdn.coolstuff.com', 'spilentusiasten.dk' );
 }
 
 /**
@@ -2233,6 +2238,8 @@ function sb_annonce_butikker_paa_siden( $post = null ) {
 		$fundet = array_merge( $fundet, array_column( sb_prisliste_raekker( sanitize_key( $a['spil'] ?? '' ) ), 'butik' ) );
 		return '';
 	}, $rest );
+	$kampagne = sb_kampagne_butikker( $rest ); // 1.8.13: kun aktive bokse
+	$rest     = preg_replace( '/\[sb_kampagne\b[^\]]*\]/', '', $rest );
 	$fundet = array_unique( array_merge( $fundet, sb_annonce_butikker_i_html( $rest ) ) );
 	$orden  = array();
 	foreach ( sb_feeds_butikker() as $b ) {
@@ -2240,7 +2247,7 @@ function sb_annonce_butikker_paa_siden( $post = null ) {
 			$orden[] = $b['vis'] ?? $b['navn'];
 		}
 	}
-	return $orden;
+	return array_values( array_unique( array_merge( $orden, $kampagne ) ) );
 }
 
 /* ---------- Opdatering på kommando (1.7.3) ---------- */
@@ -2278,5 +2285,123 @@ add_action( 'rest_api_init', function () {
 		'callback'            => 'sb_feeds_opdater_nu',
 		'permission_callback' => function () { return current_user_can( 'update_plugins' ); },
 	) );
+} );
+
+
+/* ---------- Kampagnebokse med automatisk udløb (1.8.13) ---------- */
+
+/**
+ * Kampagner: tekst, butik, kode og sluttid ét sted. Linket (med vores kanal-ID) står i kortkoden på siden, fordi repoet er
+ * offentligt; kun værten i 'vaert' accepteres. Efter 'slut' (Europe/Copenhagen) returnerer kortkoden en tom streng.
+ */
+function sb_kampagner() {
+	return array(
+		'jollyroom-lage2' => array(
+			'butik'      => 'Jollyroom',
+			'vaert'      => 'go.jollyroom.dk',
+			'slut'       => '2026-12-13 08:00',
+			'overskrift' => 'Mangler du mere end spil under træet?',
+			'tekst'      => 'Jollyroom giver lige nu 10-20 % rabat på udvalgt LEGO, trælegetøj, dukker og figurer med koden GIFT. Tilbuddet gælder til søndag 13. december kl. 8.',
+			'kode'       => 'GIFT',
+			'knap'       => 'Se tilbuddene hos Jollyroom →',
+		),
+	);
+}
+
+function sb_kampagne_slut_ts( $k ) {
+	try {
+		return ( new DateTime( $k['slut'], new DateTimeZone( 'Europe/Copenhagen' ) ) )->getTimestamp();
+	} catch ( Exception $e ) {
+		return 0;
+	}
+}
+
+/** Aktiv kampagne med gyldigt link, ellers null. */
+function sb_kampagne_aktiv( $id, $url ) {
+	$alle = sb_kampagner();
+	if ( ! isset( $alle[ $id ] ) ) {
+		return null;
+	}
+	$k = $alle[ $id ];
+	if ( time() >= sb_kampagne_slut_ts( $k ) ) {
+		return null;
+	}
+	$u = wp_parse_url( (string) $url );
+	if ( empty( $u['host'] ) || 'https' !== ( $u['scheme'] ?? '' ) || strtolower( $u['host'] ) !== $k['vaert'] ) {
+		return null;
+	}
+	return $k;
+}
+
+add_shortcode( 'sb_kampagne', function ( $atts ) {
+	$a = shortcode_atts( array( 'id' => '', 'url' => '' ), $atts, 'sb_kampagne' );
+	$k = sb_kampagne_aktiv( sanitize_key( $a['id'] ), html_entity_decode( $a['url'] ) );
+	if ( ! $k ) {
+		return '';
+	}
+	$css = '.sb-kamp{border:1.5px solid #f1d6c2;border-radius:14px;background:#fdf6f0;padding:16px 18px;margin:1.8rem 0;box-sizing:border-box;max-width:100%;font-family:inherit}'
+		. '.sb-kamp .sb-kamp-l{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#999;margin:0 0 6px}'
+		. '.sb-kamp .sb-kamp-t{font-size:17px;font-weight:700;color:#1a2a1a;line-height:1.35;margin:0 0 8px}'
+		. '.sb-kamp .sb-kamp-x{font-size:15px;line-height:1.6;color:#333;margin:0 0 12px}'
+		. '.sb-kamp .sb-kamp-r{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}'
+		. '.sb-kamp .sb-kamp-k{font-size:13px;color:#555}.sb-kamp .sb-kamp-k code{display:inline-block;font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:700;letter-spacing:.08em;color:#1a2a1a;background:#fff;border:1.5px dashed #d4621a;border-radius:8px;padding:3px 10px;margin-left:4px}'
+		. '.sb-kamp a.sb-kamp-b{display:inline-block;background:#d4621a;color:#fff;font-weight:700;font-size:15px;text-decoration:none;border-radius:10px;padding:10px 16px;line-height:1.3;max-width:100%;box-sizing:border-box}'
+		. '.sb-kamp a.sb-kamp-b:hover{background:#b9531a;color:#fff}';
+	$naeste = wp_next_scheduled( 'sb_kampagne_udloeb', array( sanitize_key( $a['id'] ) ) );
+	return '<style>' . $css . '</style><div class="sb-kamp" data-sb-kampagne="' . esc_attr( sanitize_key( $a['id'] ) ) . '">'
+		. '<p class="sb-kamp-l">Annoncelink</p>'
+		. '<p class="sb-kamp-t"><strong>' . esc_html( $k['overskrift'] ) . '</strong></p>'
+		. '<p class="sb-kamp-x">' . esc_html( $k['tekst'] ) . '</p>'
+		. '<div class="sb-kamp-r"><span class="sb-kamp-k">Kode:<code>' . esc_html( $k['kode'] ) . '</code></span>'
+		. '<a class="sb-kamp-b" href="' . esc_url( html_entity_decode( $a['url'] ) ) . '" target="_blank" rel="sponsored noopener" data-sb-butik="' . esc_attr( $k['butik'] )
+		. '" data-sb-spil="' . esc_attr( sanitize_key( $a['id'] ) ) . '" data-sb-placering="kampagne">' . esc_html( $k['knap'] ) . '</a></div></div>'
+		. ( $naeste ? '<!-- sb_kampagne udloeb planlagt ' . esc_html( gmdate( 'c', $naeste ) ) . ' -->' : '' );
+} );
+
+/** Butikker fra aktive kampagnebokse i et stykke indhold (til [sb_annonce]). */
+function sb_kampagne_butikker( $indhold ) {
+	$ud = array();
+	if ( preg_match_all( '/\[sb_kampagne\b([^\]]*)\]/', (string) $indhold, $mm ) ) {
+		foreach ( $mm[1] as $raw ) {
+			$a = shortcode_parse_atts( $raw );
+			$a = is_array( $a ) ? $a : array();
+			$k = sb_kampagne_aktiv( sanitize_key( $a['id'] ?? '' ), html_entity_decode( $a['url'] ?? '' ) );
+			if ( $k ) {
+				$ud[] = $k['butik'];
+			}
+		}
+	}
+	return array_values( array_unique( $ud ) );
+}
+
+/* Engangs-cron et minut efter sluttid: purge sidecachen, så boksen ikke hænger i en cachet side. */
+add_action( 'init', function () {
+	foreach ( sb_kampagner() as $id => $k ) {
+		$ts = sb_kampagne_slut_ts( $k ) + 60;
+		if ( $ts > time() && ! wp_next_scheduled( 'sb_kampagne_udloeb', array( $id ) ) ) {
+			wp_schedule_single_event( $ts, 'sb_kampagne_udloeb', array( $id ) );
+		}
+	}
+	// Jollyroom-feedet må ikke ligge på sitet (programmets vilkår); fjern en tidligere gemt kopi én gang.
+	if ( ! get_option( 'sb_feeds_jollyroom_fjernet' ) ) {
+		$f = sb_feeds_dir()['path'] . '/jollyroom.json';
+		if ( file_exists( $f ) ) {
+			wp_delete_file( $f );
+		}
+		update_option( 'sb_feeds_jollyroom_fjernet', gmdate( 'c' ), false );
+	}
+} );
+
+add_action( 'sb_kampagne_udloeb', function ( $id ) {
+	$gjort = array();
+	if ( has_action( 'litespeed_purge_all' ) ) {
+		do_action( 'litespeed_purge_all' );
+		$gjort[] = 'litespeed';
+	}
+	if ( function_exists( 'w3tc_flush_all' ) ) {
+		w3tc_flush_all();
+		$gjort[] = 'w3tc';
+	}
+	update_option( 'sb_kampagne_udloeb_' . sanitize_key( $id ), gmdate( 'c' ) . ' ' . ( $gjort ? implode( ',', $gjort ) : 'ingen cache aktiv' ), false );
 } );
 
