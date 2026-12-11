@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Spilbanditten Feeds
  * Description: Henter partnernes produktfeeds (Partner-ads og Adtraction) én gang i døgnet, gemmer prishistorik og henter produktbilleder fra feedet til mediebiblioteket. Kortkoden [sb_priser] viser en prissammenligning ud fra feedene.
- * Version: 1.8.13
+ * Version: 1.9.0
  * Author: Spilbanditten
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -40,6 +40,8 @@
  * 1.8.13: [sb_kampagne id="..." url="..."] viser en kampagneboks, der forsvinder af sig selv ved sluttid (tekst, butik, kode,
  *         tilladt vært og sluttid i sb_kampagner(); linket står i kortkoden, fordi repoet er offentligt). [sb_annonce] nævner
  *         butikken, kun mens boksen vises. Engangs-cron ved sluttid purger LiteSpeed og W3 Total Cache, hvis de findes.
+ * 1.9.0: hreflang til søstersiderne (NO/SE). Tabellen ligger i option sb_hreflang og sættes via GET|POST /sb/v1/hreflang
+ *        (manage_options). wp_head skriver <link rel="alternate"> for den aktuelle side plus x-default = den danske side.
  *         Jollyroom er fjernet fra feeds og pristabeller (programmets vilkår: feedet må ikke bruges af contentsider), og en
  *         gemt jollyroom.json slettes.
  * 1.8.12: den første pristabel ([sb_priser]) på en side får id="priser". Et link til #priser (fx fra spilvælgeren)
@@ -2405,3 +2407,69 @@ add_action( 'sb_kampagne_udloeb', function ( $id ) {
 	update_option( 'sb_kampagne_udloeb_' . sanitize_key( $id ), gmdate( 'c' ) . ' ' . ( $gjort ? implode( ',', $gjort ) : 'ingen cache aktiv' ), false );
 } );
 
+
+// hreflang DK/NO/SE (11/12 2026). Tabellen ligger i option sb_hreflang og sættes via POST /sb/v1/hreflang (kun administrator).
+// Hver gruppe: {"da": url, "nb": url, "sv": url} (mindst to). x-default = da, hvis gruppen har en dansk side.
+add_action( 'rest_api_init', function () {
+	$adgang = function () {
+		return current_user_can( 'manage_options' );
+	};
+	register_rest_route( 'sb/v1', '/hreflang', array(
+		array(
+			'methods'             => 'GET',
+			'permission_callback' => $adgang,
+			'callback'            => function () {
+				return array( 'grupper' => get_option( 'sb_hreflang', array() ) );
+			},
+		),
+		array(
+			'methods'             => 'POST',
+			'permission_callback' => $adgang,
+			'callback'            => function ( $req ) {
+				$data = $req->get_json_params();
+				if ( ! isset( $data['grupper'] ) || ! is_array( $data['grupper'] ) ) {
+					return new WP_Error( 'sb_hreflang', 'grupper mangler', array( 'status' => 400 ) );
+				}
+				$ren = array();
+				foreach ( $data['grupper'] as $g ) {
+					if ( ! is_array( $g ) ) {
+						continue;
+					}
+					$ny = array();
+					foreach ( array( 'da', 'nb', 'sv' ) as $sprog ) {
+						if ( ! empty( $g[ $sprog ] ) && is_string( $g[ $sprog ] ) ) {
+							$ny[ $sprog ] = esc_url_raw( $g[ $sprog ] );
+						}
+					}
+					if ( count( $ny ) >= 2 ) {
+						$ren[] = $ny;
+					}
+				}
+				update_option( 'sb_hreflang', $ren, true );
+				return array( 'antal' => count( $ren ) );
+			},
+		),
+	) );
+} );
+
+add_action( 'wp_head', function () {
+	if ( is_front_page() ) {
+		$url = home_url( '/' );
+	} elseif ( is_singular() ) {
+		$url = get_permalink();
+	} else {
+		return;
+	}
+	foreach ( (array) get_option( 'sb_hreflang', array() ) as $g ) {
+		if ( ! is_array( $g ) || ! in_array( $url, $g, true ) ) {
+			continue;
+		}
+		foreach ( $g as $sprog => $u ) {
+			printf( '<link rel="alternate" hreflang="%s" href="%s" />' . "\n", esc_attr( $sprog ), esc_url( $u ) );
+		}
+		if ( ! empty( $g['da'] ) ) {
+			printf( '<link rel="alternate" hreflang="x-default" href="%s" />' . "\n", esc_url( $g['da'] ) );
+		}
+		break;
+	}
+}, 5 );
