@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Spilbanditten Feeds
  * Description: Henter partnernes produktfeeds (Partner-ads og Adtraction) én gang i døgnet, gemmer prishistorik og henter produktbilleder fra feedet til mediebiblioteket. Kortkoden [sb_priser] viser en prissammenligning ud fra feedene.
- * Version: 1.8.13
+ * Version: 1.9.0
  * Author: Spilbanditten
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -37,6 +37,10 @@
  * GET /sb/v1/feeds/search?q= (manage_options) søger i de gemte feeds (navn eller EAN).
  * 1.7.3: [sb_priser ean="..." spil="..."]gammel linje[/sb_priser] viser den gamle linje, hvis ingen butik har en gyldig
  * række (til køb-linje-mønstrene). [sb_annonce] uden ean nævner alle butikker, der optræder på siden (også i mønstre).
+ * 1.9.0: Coolstuff gemmer også "Personlige gaver". Udelukkelsen er delt i to: drikkevarer (øl, vin, whisky, shot, champagne,
+ *        drink osv.) frasorteres ikke længere, når produktnavnet er et glas, krus, en sejdel eller en gavepose
+ *        (sb_feeds_er_udelukket()). Drukspil, forspil, sex, Baileys og drinkmix frasorteres stadig altid, og nu også
+ *        snus og fodbold-VM.
  * 1.8.13: [sb_kampagne id="..." url="..."] viser en kampagneboks, der forsvinder af sig selv ved sluttid (tekst, butik, kode,
  *         tilladt vært og sluttid i sb_kampagner(); linket står i kortkoden, fordi repoet er offentligt). [sb_annonce] nævner
  *         butikken, kun mens boksen vises. Engangs-cron ved sluttid purger LiteSpeed og W3 Total Cache, hvis de findes.
@@ -120,7 +124,7 @@ function sb_feeds_butikker() {
 		// 1.8.13: Jollyroom fjernet. Programmets vilkår tillader ikke, at produktfeedet bruges af contentsider (kun kampagnebokse).
 		'saxo'          => array( 'navn' => 'Saxo (Adtraction)', 'vis' => 'Saxo', 'net' => 'adtraction', 'filter' => 'regex', 'timeout' => 900, 'domaene' => 'saxo.com' ),
 		// Coolstuff (1.8.0): feedet har ingen fragt, så fragten vises som ukendt (tom), og rækken sorteres på pris.
-		'coolstuff'     => array( 'navn' => 'Coolstuff (Adtraction)', 'vis' => 'Coolstuff', 'net' => 'adtraction', 'filter' => 'tekst', 'kategori_tekst' => array( 'Leg & Spil', 'Pakkeleg', 'Interesser > Fest', 'Juleshop > Juleslik', 'Juleshop > Gaveæsker', 'Højtider > Jul', 'Gaver > Gaver efter tema > Billige Gaver', 'Julegaver > Julegaver efter tema > Billig Julegave', 'Gaver > Gaver efter tema > Gave under 100 kr', 'Gaver > Gaver efter tema > Sjove Gaver', 'Spiseligt', 'Højtider > Jul > Mandelgave' ), 'kategori_udelad' => array( 'kalender' ), 'timeout' => 900, 'domaene' => 'coolstuff.dk' ),
+		'coolstuff'     => array( 'navn' => 'Coolstuff (Adtraction)', 'vis' => 'Coolstuff', 'net' => 'adtraction', 'filter' => 'tekst', 'kategori_tekst' => array( 'Leg & Spil', 'Pakkeleg', 'Interesser > Fest', 'Juleshop > Juleslik', 'Juleshop > Gaveæsker', 'Højtider > Jul', 'Gaver > Gaver efter tema > Billige Gaver', 'Julegaver > Julegaver efter tema > Billig Julegave', 'Gaver > Gaver efter tema > Gave under 100 kr', 'Gaver > Gaver efter tema > Sjove Gaver', 'Spiseligt', 'Højtider > Jul > Mandelgave', 'Personlige gaver' ), 'kategori_udelad' => array( 'kalender' ), 'timeout' => 900, 'domaene' => 'coolstuff.dk' ),
 	);
 }
 
@@ -169,7 +173,26 @@ function sb_feeds_tilladte_domaener() {
  * Ret listen her. Matches mod produktnavnet (og kategorien ved hentning).
  */
 function sb_feeds_udelukket_regex() {
-	return '/(*UCP)\\b(?:drikke\\w*|drukspil\\w*|drinking|beer\\w*|øl\\w*|(?:jule|påske|special|hvede|lys|mørk|fad|dåse)øl\\w*|vin|vine|vinen|vinene|vinglas\\w*|vinkalender\\w*|vinsmagning\\w*|(?:rød|hvid|rosé|jule)vin\\w*|wine\\w*|snaps\\w*|gin|(?<!-)rom|vodka|whiske?y|cocktail\\w*|shots?|shotglas\\w*|alkohol\\w*|baileys|madeira|likør\\w*|champagne\\w*|prosecco|cava|sparkling|forspil\\w*|drinks?|drinkmix\\w*|flaskeprop\\w*|f\\*ck\\w*|fuck\\w*|erotisk\\w*|sex|sexy|kamasutra|vibrator\\w*|bdsm)\\b|don.?t break the bottle/iu';
+	return '/(*UCP)\\b(?:drukspil\\w*|drinking|forspil\\w*|drinkmix\\w*|baileys|flaskeprop\\w*|f\\*ck\\w*|fuck\\w*|erotisk\\w*|sex|sexy|kamasutra|vibrator\\w*|bdsm|snus\\w*|fodbold.?vm\\w*|vm.?i.?fodbold|world.?cup)\\b|don.?t break the bottle/iu';
+}
+
+/** Drikkevarer (1.9.0): frasorteres, medmindre produktnavnet er et glas, krus, en sejdel eller en gavepose (se sb_feeds_er_udelukket()). */
+function sb_feeds_drikkevare_regex() {
+	return '/(*UCP)\\b(?:drikke\\w*|beer\\w*|øl\\w*|(?:jule|påske|special|hvede|lys|mørk|fad|dåse)øl\\w*|vin|vine|vinen|vinene|vinglas\\w*|vinkalender\\w*|vinsmagning\\w*|(?:rød|hvid|rosé|jule)vin\\w*|wine\\w*|snaps\\w*|gin|(?<!-)rom|vodka|whiske?y|cocktail\\w*|shots?|shotglas\\w*|alkohol\\w*|madeira|likør\\w*|champagne\\w*|prosecco|cava|sparkling|drinks?)\\b/iu';
+}
+
+/** Et glas er ikke alkohol: ølglas, ølkrus, ølsejdel, whisky-, drink-, champagne-, vin- og shotglas og tomme gaveposer. */
+function sb_feeds_beholder_regex() {
+	return '/(*UCP)(?:glas|krus|sejdel|gavepose|vinpose)/iu';
+}
+
+/** Sand, hvis varen skal frasorteres: altid ved udelukket_regex, ved drikkevarer kun når navnet ikke er en beholder. */
+function sb_feeds_er_udelukket( $navn, $kat = '' ) {
+	$tekst = $navn . ' ' . $kat;
+	if ( preg_match( sb_feeds_udelukket_regex(), $tekst ) ) {
+		return true;
+	}
+	return preg_match( sb_feeds_drikkevare_regex(), $tekst ) && ! preg_match( sb_feeds_beholder_regex(), $navn );
 }
 
 /** Faste værter for annoncelinks, der ikke kan udledes af feedenes produkt-URL'er. */
@@ -535,7 +558,7 @@ function sb_feeds_parse( $fil, $net, $filter = null, $encoding = null ) {
 			foreach ( $filter['udelad'] ?? array() as $t ) { // fx kalendere, også i produktnavnet
 				$ok = $ok && ! ( '' !== $t && false !== mb_stripos( $p['produktnavn'] . ' ' . $kat_n, $t ) );
 			}
-			$ok  = $ok && ! preg_match( sb_feeds_udelukket_regex(), $p['produktnavn'] . ' ' . $kat );
+			$ok  = $ok && ! sb_feeds_er_udelukket( (string) $p['produktnavn'], $kat );
 			if ( ! $ok ) {
 				$ud['frasorteret']++;
 				return;
@@ -1240,7 +1263,7 @@ function sb_priser_raekker( $eans ) {
 		$hist  = sb_feeds_historik_for( $dir['path'], $key );
 		$ok    = (array) get_option( 'sb_priser_prisok', array() );
 		foreach ( $data['produkter'] as $p ) {
-			if ( ! in_array( sb_feeds_ean( $p['ean'] ?? '' ), $eans, true ) || preg_match( sb_feeds_udelukket_regex(), (string) ( $p['produktnavn'] ?? '' ) ) ) {
+			if ( ! in_array( sb_feeds_ean( $p['ean'] ?? '' ), $eans, true ) || sb_feeds_er_udelukket( (string) ( $p['produktnavn'] ?? '' ) ) ) {
 				continue;
 			}
 			$url   = $p['url'] ?? ( $p['vareurl'] ?? '' );
